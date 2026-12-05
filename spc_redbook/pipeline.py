@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .edex import wmo_time_for_data_time
 from .gis import DataSource, Feature
 from .outlook import (
     OutlookArea,
@@ -346,12 +347,18 @@ def generate_product(
             px, py = grid.to_stored(lon, lat)
             texts.append(TextItem(x=px, y=py, text=area.label))
 
+    # EDEX derives its DataTime from the WMO DTG and the WMO ID's forecast
+    # hour, not from the plot-space validity time.  Backdate each layer by its
+    # own rule so every layer in this outlook appears at the 12Z expiration.
+    wmo_time = wmo_time_for_data_time(wmo_id, times.expire)
+
     data = build_redbook(
         grid=grid,
         wmo=wmo_id,
         issue_time=times.issue,
         valid_time=times.valid,
         expire_time=times.expire,
+        wmo_time=wmo_time,
         rings=rings,
         texts=texts,
     )

@@ -255,6 +255,7 @@ class RedbookWriter:
         issue_time: Optional[datetime] = None,
         valid_time: Optional[datetime] = None,
         expire_time: Optional[datetime] = None,
+        wmo_time: Optional[datetime] = None,
         cccc: str = "KWBC",
     ) -> None:
         self.grid = grid
@@ -263,6 +264,7 @@ class RedbookWriter:
         self.issue_time = _utc(issue_time)
         self.valid_time = _utc(valid_time or issue_time)
         self.expire_time = _utc(expire_time or valid_time or issue_time)
+        self.wmo_time = _utc(wmo_time or self.valid_time)
         self.rings: List[VectorRing] = []
         self.texts: List[TextItem] = []
 
@@ -301,11 +303,11 @@ class RedbookWriter:
 
     # -- block payloads --------------------------------------------------------
     def _wmo_header(self) -> bytes:
-        stamp = self.valid_time.strftime("%d%H%M")
+        stamp = self.wmo_time.strftime("%d%H%M")
         return f"{self.wmo} {self.cccc} {stamp}\r\r\n".encode("ascii")
 
     def _product_id_block(self) -> bytes:
-        tm = self.valid_time
+        tm = self.wmo_time
         payload = (
             self.cccc.encode("ascii")
             + bytes((0, 0, 0))  # classification, retention hours, file indicator
@@ -700,17 +702,24 @@ def build_redbook(
     issue_time: Optional[datetime] = None,
     valid_time: Optional[datetime] = None,
     expire_time: Optional[datetime] = None,
+    wmo_time: Optional[datetime] = None,
     rings: Optional[Iterable[VectorRing]] = None,
     texts: Optional[Iterable[TextItem]] = None,
     cccc: str = "KWBC",
 ) -> bytes:
-    """Convenience function for creating a complete Redbook byte string."""
+    """Convenience function for creating a complete Redbook byte string.
+
+    ``wmo_time`` controls the WMO DTG and product-ID block.  It defaults to
+    ``valid_time`` for direct callers; the outlook pipeline supplies a
+    per-WMO-ID time so EDEX resolves every layer to the same CAVE time.
+    """
     writer = RedbookWriter(
         grid=grid,
         wmo=wmo,
         issue_time=issue_time,
         valid_time=valid_time,
         expire_time=expire_time,
+        wmo_time=wmo_time,
         cccc=cccc,
     )
     for ring in rings or ():

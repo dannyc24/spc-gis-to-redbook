@@ -205,6 +205,23 @@ EDEX determines the forecast hour from the WMO ID (via
 `redbookFcstMap.xml`), not from the product-ID block, so changing the WMO ID
 with `--wmo` also changes the forecast-hour mapping.
 
+EDEX builds each product's CAVE `DataTime` as:
+
+```
+floor(WMO DTG / bin period) * bin period + bin offset + forecast hour
+```
+
+Because the categorical and hazard IDs use different bin periods and forecast
+hours, the converter writes a different WMO DTG into each layer's WMO header
+and product-ID block.  Those DTGs are backdated per WMO ID so every layer of
+the same outlook resolves to the 12Z expiration time in CAVE.  For example, a
+Day 1 issuance whose legend says `VALID 0100Z - 1200Z` is emitted as
+`PGWE46 KWBC 181200` and `PGNE00/PENE00/PWNE00 KWBC 171200`; both map to
+`2026-06-18 12Z` in EDEX.  The plot-space validity window and the human-readable
+legend are unchanged and continue to describe SPC's real issue/valid/expire
+times.  Unknown WMO IDs use EDEX's default 12-hour bin with no forecast-hour
+offset.
+
 ## Ingest into EDEX
 
 1. Generate the products on or near the EDEX host.
@@ -237,7 +254,7 @@ for the full schedule).
 The file is a WMO header line followed by the binary Redbook blocks:
 
 ```
-001_001  product identification (originator, WMO ID, valid time)
+001_001  product identification (originator, WMO ID, EDEX WMO DTG)
 002_005  version
 004_016  plot space (m x n grid, valid/expire times)
 004_017  north polar stereographic projection corners
@@ -273,7 +290,10 @@ path = write_product(data, "out", summary.wmo, summary.layer, single=True)
 ```
 
 Lower-level helpers are also exported: `build_redbook`, `parse_redbook`,
-`verify_redbook`, `GridSpec`, and `NorthPolarStereo`.
+`verify_redbook`, `wmo_time_for_data_time`, `edex_data_time`, `GridSpec`, and
+`NorthPolarStereo`.  Direct `build_redbook` callers can pass the result of
+`wmo_time_for_data_time` as `wmo_time` to reproduce the pipeline's CAVE time
+alignment.
 
 ## Tests
 
