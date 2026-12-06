@@ -3,9 +3,10 @@
 These products are the human-readable WMO text form of the same outlook
 geometry published as shapefiles and GeoJSON.  Points are encoded as eight
 digits: the first four are latitude hundredths and the last four are longitude
-hundredths west.  For longitudes west of 100 degrees SPC omits the leading
-``1``, so ``0224`` means ``-102.24`` rather than ``-2.24``.  ``99999999``
-separates rings within one area record.
+hundredths west.  For longitudes from 100W through 130W SPC omits the leading
+``1``, so ``0224`` means ``-102.24`` rather than ``-2.24`` and ``1952`` means
+``-119.52`` rather than ``-19.52``.  ``99999999`` separates rings within one
+area record.
 
 Only the Python standard library is used.
 """
@@ -227,8 +228,10 @@ def _decode_point(token: str) -> Optional[LonLat]:
         return None
     lat = int(token[:4]) / 100.0
     lon_hundredths = int(token[4:])
-    # SPC drops the leading 1 for longitudes from 100W through 130W.
-    if 0 <= lon_hundredths < 1000:
+    # SPC drops the leading 1 for longitudes from 100W through 130W.  The
+    # truncated value reaches 3000 for 130W, so include the 110W-130W range
+    # where the token is >= 1000; otherwise 119.52W would become 19.52W.
+    if 0 <= lon_hundredths <= 3000:
         lon_hundredths += 10000
     lon = -lon_hundredths / 100.0
     if not (0.0 <= lat <= 90.0 and 180.0 >= -lon >= 0.0):

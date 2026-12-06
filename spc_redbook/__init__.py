@@ -18,8 +18,9 @@ or from the command line::
 
 from __future__ import annotations
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
+from .edex import edex_data_time, wmo_time_for_data_time  # noqa: E402
 from .gis import DataSource, Feature, load_source  # noqa: E402
 from .outlook import OutlookArea, prepare_areas  # noqa: E402
 from .projection import GridSpec, NorthPolarStereo  # noqa: E402
@@ -39,8 +40,10 @@ __all__ = [
     "RedbookDocument",
     "__version__",
     "build_redbook",
+    "edex_data_time",
     "load_source",
     "parse_redbook",
     "prepare_areas",
     "verify_redbook",
+    "wmo_time_for_data_time",
 ]
