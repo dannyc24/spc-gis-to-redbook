@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -15,11 +16,14 @@ from .outlook import (
     OutlookTimes,
     collect_times,
     hatch_ring,
+    interior_point,
     is_known_product,
     label_point,
     legend_lines,
+    point_in_ring,
     prepare_areas,
     product_id,
+    ring_area,
 )
 from .projection import GridSpec, NorthPolarStereo, build_grid
 from .redbook import (
@@ -286,6 +290,86 @@ def _area_rings(
     return rings
 
 
+def _label_box(x: int, y: int, text: str) -> Tuple[int, int, int, int]:
+    """Approximate Redbook text bounds in grid cells."""
+    # Plot-space characters are roughly 1x2 grid cells at common sizes; pad a
+    # bit so adjacent labels don't visually collide.
+    width = max(2, len(text)) * 2 + 2
+    height = 3
+    return (x - 1, y - 1, x + width, y + height)
+
+
+def _boxes_overlap(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> bool:
+    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+
+
+def _point_in_any_ring(
+    lon: float, lat: float, rings: Sequence[Sequence[Tuple[float, float]]]
+) -> bool:
+    return any(point_in_ring(lon, lat, ring) for ring in rings)
+
+
+def _choose_label_position(
+    area: OutlookArea,
+    grid: GridSpec,
+    other_rings: Sequence[Sequence[Tuple[float, float]]],
+    occupied: Sequence[Tuple[int, int, int, int]],
+) -> Tuple[int, int]:
+    ring = max(area.rings, key=lambda candidate: abs(ring_area(candidate)))
+    base_lon, base_lat = interior_point(ring)
+    base_gx, base_gy = grid.to_grid(base_lon, base_lat)
+
+    # Try the natural interior point first, then nudge around it in grid space.
+    # Grid-space offsets are more stable than lon/lat nudges across projections.
+    candidates: List[Tuple[float, float]] = [(base_gx, base_gy)]
+    for radius in (8, 16, 24, 36, 52, 72):
+        for dx, dy in (
+            (0, 1),
+            (1, 0),
+            (0, -1),
+            (-1, 0),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+        ):
+            candidates.append((base_gx + dx * radius, base_gy + dy * radius))
+
+    best: Optional[Tuple[int, int, int, float, float, Tuple[int, int]]] = None
+    for gx, gy in candidates:
+        px, py = grid.stored_from_grid(gx, gy)
+        # Skip obvious legend area collisions.
+        if px < 30 and py < 20:
+            continue
+        lon, lat = grid.projection.inverse(*_grid_xy_to_projected(grid, gx, gy))
+        if not point_in_ring(lon, lat, ring):
+            continue
+        box = _label_box(px, py, area.label)
+        overlap = 1 if any(_boxes_overlap(box, used) for used in occupied) else 0
+        inside_other = 1 if _point_in_any_ring(lon, lat, other_rings) else 0
+        dist = math.hypot(gx - base_gx, gy - base_gy)
+        score = (overlap, inside_other, dist, abs(gx - base_gx), abs(gy - base_gy), (px, py))
+        if best is None or score < best:
+            best = score
+    if best is not None:
+        return best[-1]
+
+    # Fallback: keep label inside the polygon even if it must overlap.
+    for gx, gy in candidates:
+        lon, lat = grid.projection.inverse(*_grid_xy_to_projected(grid, gx, gy))
+        if point_in_ring(lon, lat, ring):
+            return grid.stored_from_grid(gx, gy)
+
+    lon, lat = label_point(area)
+    return grid.to_stored(lon, lat)
+
+
+def _grid_xy_to_projected(grid: GridSpec, gx: float, gy: float) -> Tuple[float, float]:
+    x = (gx + 0.5) / grid.m * (grid.maxx - grid.minx) + grid.minx
+    y = (gy + 0.5) / grid.n * (grid.maxy - grid.miny) + grid.miny
+    return (x, y)
+
+
 def generate_product(
     source: DataSource,
     layer: str,
@@ -342,9 +426,16 @@ def generate_product(
             texts.append(TextItem(x=2, y=2 + index * 2, text=line))
 
     if labels:
-        for area in areas:
-            lon, lat = label_point(area)
-            px, py = grid.to_stored(lon, lat)
+        occupied: List[Tuple[int, int, int, int]] = []
+        for index, area in enumerate(areas):
+            other_rings = [
+                ring
+                for other_index, other in enumerate(areas)
+                if other_index != index
+                for ring in other.rings
+            ]
+            px, py = _choose_label_position(area, grid, other_rings, occupied)
+            occupied.append(_label_box(px, py, area.label))
             texts.append(TextItem(x=px, y=py, text=area.label))
 
     # EDEX derives its DataTime from the WMO DTG and the WMO ID's forecast
