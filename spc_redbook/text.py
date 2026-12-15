@@ -239,6 +239,58 @@ def _decode_point(token: str) -> Optional[LonLat]:
     return (lon, lat)
 
 
+def _point_distance(a: LonLat, b: LonLat) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+def _ring_gap(ring: Sequence[LonLat]) -> float:
+    if len(ring) < 2:
+        return 0.0
+    return _point_distance(ring[-1], ring[0])
+
+
+def _assemble_rings(segments: List[List[LonLat]]) -> List[List[LonLat]]:
+    """Join 99999999-separated segments into polygon rings.
+
+    SPC uses ``99999999`` both to separate disjoint polygons and to break a
+    single border-clipped contour.  When segments are parts of one contour,
+    drawing each as its own closed polygon creates a bogus straight chord
+    across the map (often through CONUS).
+
+    Heuristic:
+    - If segments already look like closed rings, keep them separate.
+    - If joining open segments in product order produces a much tighter contour
+      than closing each segment independently, treat them as one ring.
+    """
+    clean = [seg for seg in segments if len(seg) >= 2]
+    if len(clean) <= 1:
+        return clean
+
+    gaps = [_ring_gap(seg) for seg in clean]
+    # Closed polygons are common in ordinary SPC products; don't merge them.
+    if all(gap <= 0.25 for gap in gaps):
+        return clean
+
+    self_gap = sum(gaps)
+    chained_gap = sum(
+        _point_distance(clean[i][-1], clean[i + 1][0])
+        for i in range(len(clean) - 1)
+    )
+    chained_gap += _point_distance(clean[-1][-1], clean[0][0])
+
+    # Prefer chaining when it clearly explains border-clipped open segments.
+    if chained_gap + 1e-6 < self_gap * 0.75:
+        ring: List[LonLat] = []
+        for seg in clean:
+            if ring and _point_distance(ring[-1], seg[0]) < 1e-6:
+                ring.extend(seg[1:])
+            else:
+                ring.extend(seg)
+        return [ring]
+
+    return clean
+
+
 def _map_section(name: str) -> Optional[str]:
     upper = name.upper()
     if "TORNADO" in upper:
@@ -322,6 +374,7 @@ def parse_outlook_text(data: bytes, label: str = "<memory>") -> DataSource:
     def finish_record() -> None:
         nonlocal current_label, current_rings
         finish_ring()
+        current_rings = _assemble_rings(current_rings)
         if current_label and current_rings and current_layer:
             upper = current_label.upper()
             dn = str(_DN_BY_LABEL.get(upper, ""))

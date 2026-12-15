@@ -161,6 +161,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-legend", action="store_true", help="Do not write the text legend"
     )
     parser.add_argument(
+        "--forecaster",
+        help=(
+            "Optional forecaster name to include in the legend "
+            "(e.g. --forecaster MOSIER)."
+        ),
+    )
+    parser.add_argument(
         "--no-verify",
         action="store_true",
         help="Skip the built-in encoder/decoder round-trip check",
@@ -272,6 +279,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 hatch_spacing=args.hatch_spacing,
                 labels=not args.no_labels,
                 legend=not args.no_legend,
+                forecaster=args.forecaster,
                 verify=not args.no_verify,
             )
             summary.path = write_product(

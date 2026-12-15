@@ -491,6 +491,7 @@ def legend_lines(
     times: OutlookTimes,
     has_areas: bool,
     has_significant: bool,
+    forecaster: Optional[str] = None,
     extra: Optional[Sequence[str]] = None,
 ) -> List[str]:
     lines = [outlook_title(day, layer)]
@@ -499,6 +500,11 @@ def legend_lines(
     if times.expire is not None:
         lines.append(f"THRU {_format_time(times.expire)}")
     lines.append(f"AWIPS ID {wmo}")
+    if forecaster and forecaster.strip():
+        name = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in forecaster)
+        name = " ".join(name.split()).strip()
+        if name:
+            lines.append(f"FCSTR: {name}")
     if has_significant:
         lines.append("SIGNIFICANT AREAS HATCHED")
     if not has_areas:

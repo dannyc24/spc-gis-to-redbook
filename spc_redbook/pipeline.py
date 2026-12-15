@@ -385,6 +385,7 @@ def generate_product(
     hatch_spacing: float = 9.0,
     labels: bool = True,
     legend: bool = True,
+    forecaster: Optional[str] = None,
     verify: bool = True,
 ) -> Tuple[bytes, ProductSummary]:
     """Build one Redbook product from a source, returning its bytes."""
@@ -421,6 +422,7 @@ def generate_product(
             times=times,
             has_areas=bool(areas),
             has_significant=any(area.significant for area in areas),
+            forecaster=forecaster,
         )
         for index, line in enumerate(lines):
             texts.append(TextItem(x=2, y=2 + index * 2, text=line))
